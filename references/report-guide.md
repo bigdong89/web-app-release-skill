@@ -31,22 +31,30 @@ Downgrades:
 - SEC-M-001 note: source maps are P1, even though sibling SEC-M IDs are P0
 - PRV-001/002 warns on site types where domain 8 is `—` or `L (if tracking)`
   in the site-types matrix → courtesy info (P3), not a finding
+- PAGE-010/011 on products whose content is intentionally sample text
+  (template marketplaces, typography/component demos) → judgment downgrade
+  with a recorded justification
+- Domain-10 courtesy items out of scope for the site type (e.g. PAGE-005 on a
+  pure docs site) → courtesy info per the site-types matrix
 
 `severity_overrides` in `.release-check.yml` beats all of the above.
 
 **Judgment finding IDs** (invent freely inside these namespaces — never reuse
 script IDs): `LH-*` Lighthouse categories (category below threshold on a key
 route = P1, attach the report file as evidence) · `FUNC-*` functional QA ·
-`CMP-*` compliance (CMP-001..010 are fixed with default severities in
-domains.md §8; new IDs continue from CMP-011) · `OPS-*` release ops ·
+`CMP-*` compliance (CMP-001..012 are fixed with default severities in
+domains.md §8; new IDs continue from CMP-013) · `OPS-*` release ops ·
 `DEPLOY-*` deployment-reality mismatches · `A11Y-*` runtime accessibility ·
-`GEO-*` content citability.
+`GEO-*` content citability · `COPY-*` landing/conversion quality · `TRUST-*`
+credibility · `AFF-*` affiliate-program quality (defaults in domains.md §10).
 
 Quick examples: missing description on `/pricing` (SEO-003 fail) → P1 ·
 og:image 100×50 (SOC-003 warn) → P2 · no Cache-Control (PERF-003 info) → P3 ·
 `AKIA…` in app.js (SEC-M-004 fail) → escalation → P0 · trackers fire before
 consent (CMP-005) → P1 · no privacy policy while personal data is collected
-(CMP-001) → escalation → P0.
+(CMP-001) → escalation → P0 · lorem ipsum on the homepage (PAGE-010 fail) →
+P1 · recruiting affiliate page without program terms (AFF-001) → P1 ·
+missing pricing on a marketing site (PAGE-001 warn) → P2.
 
 ## Finding anatomy
 

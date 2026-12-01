@@ -20,6 +20,7 @@ GDPR applicability: {applies | does not apply — {why} | not assessed}
 | Functional QA | | | | | |
 | Privacy & compliance | | | | | |
 | Release ops | | | | | |
+| Content & conversion | | | | | |
 
 ## Findings
 

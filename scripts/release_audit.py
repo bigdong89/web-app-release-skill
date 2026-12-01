@@ -140,6 +140,87 @@ PRIVACY_PATH_PROBES = ("/privacy", "/privacy-policy", "/privacy_policy",
 TERMS_PATH_PROBES = ("/terms", "/terms-of-service", "/terms_of_service",
                      "/legal/terms", "/agb")
 
+# Key-page inventory (v1.4 content & conversion domain; sources and judgment
+# tables in references/domains.md §10). Tuple: (ID, label, link tokens, link
+# substrings, path probes). PAGE-007/015 are handled separately in cmd_pages.
+KEY_PAGE_PROBES = [
+    ("PAGE-001", "pricing page", ("pricing", "plans"), ("价格", "定价"),
+     ("/pricing", "/pricing.html", "/plans", "/prices")),
+    ("PAGE-002", "contact page", ("contact", "support", "help"), ("联系我们",),
+     ("/contact", "/contact-us", "/contact.html", "/support")),
+    ("PAGE-003", "about page", ("about", "company"), ("关于我们",),
+     ("/about", "/about-us", "/about.html", "/company")),
+    ("PAGE-005", "security/trust page", ("security", "trust"), ("安全",),
+     ("/security", "/trust", "/trust-center", "/security.html")),
+    ("PAGE-006", "status page", ("status",), (),
+     ("/status", "/status.html")),
+    ("PAGE-008", "refund/returns/shipping policy",
+     ("refund", "returns", "shipping"), ("退货", "退款"),
+     ("/refund", "/refunds", "/returns", "/returns-policy", "/shipping")),
+    ("PAGE-009", "impressum/imprint", ("impressum", "imprint", "legal-notice"), (),
+     ("/impressum", "/imprint", "/legal-notice", "/de/impressum")),
+    ("PAGE-014", "press/brand page", ("press", "newsroom", "brand", "media"), (),
+     ("/press", "/press-kit", "/brand", "/media-kit", "/newsroom")),
+]
+KEY_PAGE_FIX = {
+    "PAGE-001": "Publish a pricing page (or a visible pricing path) and link it from nav/footer.",
+    "PAGE-002": "Publish a contact page with email + address; link it from the footer (NN/g: users look for contact in the footer).",
+    "PAGE-003": "Publish an about page; real team/entity signals are the cheapest credibility win (Stanford).",
+    "PAGE-005": "Publish a security/trust page; enterprise buyers look for it before committing.",
+    "PAGE-006": "Publish a status page (branded domain is the norm) and link it from the footer.",
+    "PAGE-008": "Publish refund/returns/shipping policies and link them from the footer (EU: 14-day withdrawal disclosure, CMP-011).",
+}
+AFFILIATE_LINK_TOKENS = ("affiliate", "affiliates", "partners", "partner-program", "partner")
+AFFILIATE_LINK_SUBSTRINGS = ("联盟",)
+AFFILIATE_PATH_PROBES = ("/affiliate", "/affiliates", "/partners", "/partner-program", "/partner")
+# Status when the key page is absent. PAGE-008's warn is commerce-gated in
+# cmd_pages (a blog has no refund policy to answer for).
+KEY_PAGE_MISS = {
+    "PAGE-001": "warn", "PAGE-002": "warn", "PAGE-003": "warn",
+    "PAGE-005": "warn", "PAGE-006": "info",
+    "PAGE-008": "warn", "PAGE-009": "info", "PAGE-014": "info",
+}
+
+# Commerce signal: presence decides whether a missing refund/shipping policy
+# is a warn (shop) or a courtesy info (everything else).
+COMMERCE_HREF_RE = re.compile(r"(cart|checkout|/shop|/store|/buy)", re.I)
+COMMERCE_TITLE_RE = re.compile(r"\b(shop|store|checkout|cart)\b", re.I)
+
+COOKIE_LINK_SUBSTRINGS = ("cookie", "privacy-choice")
+
+# Placeholder/template leftovers (v1.4). 'fail' tier = unmistakable markers;
+# 'warn' tier = context-dependent markers the agent adjudicates (a dev blog
+# legitimately discussing TODOs must not fail a release). Sample-content
+# products (template marketplaces, typography demos) may downgrade via the
+# documented §10 exemption.
+PLACEHOLDER_FAIL_PATTERNS = [
+    (r"lorem ipsum", "lorem ipsum"),
+    (r"your (headline|text|title|copy) here", "template placeholder"),
+    (r"\[\s*insert [a-z ]{2,40}\]", "bracketed insertion"),
+    (r"sample company", "sample company"),
+    (r"placeholder (text|heading|copy)\b", "placeholder copy"),
+]
+PLACEHOLDER_WARN_PATTERNS = [
+    (r"coming soon", "coming soon"),
+    (r"hello world!", "default first-post title"),
+    (r"\btbd\b", "TBD"),
+    (r"\btodo\b", "TODO"),
+    (r"your company name", "template placeholder"),
+    (r"insert your (text|content|logo)", "insertion prompt"),
+]
+
+# Host markers that must never appear in rendered production pages. Checked
+# against absolute href/src hosts only (relative URLs carry no host); the
+# target's own origin is always exempt so self-canonicals never trip it.
+STAGING_HOST_MARKERS = ("staging.", "stg.", "dev.", "development.", "preprod",
+                        "pre-prod", "localhost", "127.0.0.1", "0.0.0.0",
+                        ".internal", ".local")
+
+# © renders as a literal char, an entity, or (c) — all name the controller.
+COPYRIGHT_YEAR_RE = re.compile(r"(?:©|&copy;?|&#169;|\(c\))\s*(20\d{2})", re.I)
+COPYRIGHT_LINE_RE = re.compile(r"(?:©|&copy;?|&#169;|\(c\))\s*20\d{2}[^<>\n]{0,70}", re.I)
+SCRIPT_STYLE_BLOCK_RE = re.compile(r"(?is)<(script|style)\b[^>]*>.*?</\s*\1\s*>")
+
 # Paths that must never be publicly served (compiled 2026-09 from common
 # deployment-leak reports). Probed with GET only — read-only, no exploitation.
 SECURITY_PROBE_PATHS = [
@@ -275,6 +356,11 @@ def decode_body(res):
 # ---------------------------------------------------------------------------
 # HTML parsing
 # ---------------------------------------------------------------------------
+VOID_TAGS = frozenset(("area", "base", "br", "col", "embed", "hr", "img",
+                       "input", "link", "meta", "param", "source", "track", "wbr"))
+FOOTER_CONTAINER_TAGS = frozenset(("footer", "div", "section", "nav", "aside"))
+
+
 class PageParser(HTMLParser):
     """Collects everything the audit needs from one HTML document."""
 
@@ -296,10 +382,24 @@ class PageParser(HTMLParser):
         self.script_count = 0
         self._ld_buf = None
         self._skip_depth = 0     # inside <script> or <style> (non-ld+json)
+        self._tag_stack = []     # best-effort open-element stack (footer tracking)
+        self.footer_seen = False
+        self.footer_hrefs = []   # <a href> captured while inside a footer region
+        self._footer_depth = None
+        self._self_closing = False
 
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
         tag = tag.lower()
+        self_closing = self._self_closing
+        self._self_closing = False
+        if not self_closing and tag not in VOID_TAGS:
+            self._tag_stack.append(tag)
+        if (self._footer_depth is None and tag in FOOTER_CONTAINER_TAGS
+                and (tag == "footer" or "footer" in a.get("id", "").lower()
+                     or "footer" in a.get("class", "").lower())):
+            self._footer_depth = len(self._tag_stack)
+            self.footer_seen = True
         if tag == "html":
             self.lang = a.get("lang", "")
         elif tag == "meta":
@@ -317,7 +417,10 @@ class PageParser(HTMLParser):
         elif tag == "h1":
             self.h1 += 1
         elif tag == "a":
-            self.a_hrefs.append(a.get("href", ""))
+            href = a.get("href", "")
+            self.a_hrefs.append(href)
+            if self._footer_depth is not None:
+                self.footer_hrefs.append(href)
         elif tag in ("img", "script", "iframe", "source", "video"):
             if tag == "script":
                 self.script_count += 1
@@ -335,7 +438,9 @@ class PageParser(HTMLParser):
             self._skip_depth += 1
 
     def handle_startendtag(self, tag, attrs):
+        self._self_closing = True
         self.handle_starttag(tag, attrs)
+        self._self_closing = False
         if tag.lower() in ("script", "style") and self._ld_buf is None:
             self._skip_depth = max(0, self._skip_depth - 1)
         if tag.lower() == "script" and self._ld_buf is not None:
@@ -352,6 +457,12 @@ class PageParser(HTMLParser):
                 self._skip_depth = max(0, self._skip_depth - 1)
         elif tag == "style":
             self._skip_depth = max(0, self._skip_depth - 1)
+        if self._tag_stack and tag in self._tag_stack:
+            while self._tag_stack:  # close everything up to the nearest match
+                if self._tag_stack.pop() == tag:
+                    break
+        if self._footer_depth is not None and len(self._tag_stack) < self._footer_depth:
+            self._footer_depth = None
 
     def handle_data(self, data):
         if self._ld_buf is not None:
@@ -1019,9 +1130,11 @@ def cmd_secrets(args):
 # ---------------------------------------------------------------------------
 # Subcommand: privacy
 # ---------------------------------------------------------------------------
-def _find_policy_link(page, base_url, tokens, substrings):
-    """First <a href> whose path matches the vocabulary; None when absent."""
-    for href in page.a_hrefs:
+def _match_link(hrefs, base_url, tokens, substrings):
+    """First <a href> whose path matches the vocabulary; None when absent.
+    Tokens match whole path segments (so "photos" never matches "tos");
+    substrings cover hyphenated compounds and CJK."""
+    for href in hrefs:
         h = (href or "").strip()
         if not h or h.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
             continue
@@ -1030,6 +1143,10 @@ def _find_policy_link(page, base_url, tokens, substrings):
         if any(t in parts for t in tokens) or any(s in low for s in substrings):
             return urljoin(base_url, h.split("#", 1)[0])
     return None
+
+
+def _find_policy_link(page, base_url, tokens, substrings):
+    return _match_link(page.a_hrefs, base_url, tokens, substrings)
 
 
 def _probe_paths(base_url, paths, req_h, timeout, allowed=None, skipped=None):
@@ -1154,6 +1271,272 @@ def cmd_privacy(args):
                        f"policy={'found' if (policy_link or policy_res) else 'missing'}; "
                        f"terms={'found' if (terms_link or terms_res) else 'missing'}; "
                        f"robots-skipped probes={len(skipped_probes)}"))
+    return assemble(url, args.context, out, started)
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: pages — content & conversion (PAGE-*; judgment tables in §10)
+# ---------------------------------------------------------------------------
+def cmd_pages(args):
+    started = time.time()
+    url = args.url
+    req_h = request_headers(args)
+    out = []
+    res = fetch(url, req_h, args.timeout)
+    if res.error or res.status >= 400:
+        out.append(finding("NET-001", "fail", "Target unreachable",
+                           evidence=f"{url} -> {res.error or res.status}"))
+        return assemble(url, args.context, out, started)
+    text, note = decode_body(res)
+    if note or not text:
+        out.append(finding("BODY-001", "review",
+                           f"Body not decoded ({note}); content-page checks need a browser"))
+        return assemble(url, args.context, out, started)
+    page = parse_page(text)
+    base = res.url or url
+    origin = urlsplit(base)
+
+    # robots.txt gates the probe paths (the UA string promises we respect it).
+    robots = None
+    robots_res = fetch(f"{origin.scheme}://{origin.netloc}/robots.txt", req_h, args.timeout)
+    if not robots_res.error and robots_res.status == 200 and robots_res.raw.strip():
+        robots_text, _ = decode_body(robots_res)
+        robots = parse_robots(robots_text or "")
+    skipped_probes = []
+
+    def probe_allowed(path):
+        return robots is None or robots_group_allowed(robots, path)
+
+    # Footer taxonomy: users go straight to the footer for legal/contact links
+    # (NN/g, Baymard), so the footer must carry them.
+    if not page.footer_seen:
+        why = "SPA shell: " if page.is_spa_shell() else ""
+        out.append(finding("PAGE-016", "review",
+                           why + "footer not verifiable in static HTML; verify the rendered footer in a browser"))
+    else:
+        missing = [label for label, toks, subs in (
+            ("privacy", PRIVACY_LINK_TOKENS, PRIVACY_LINK_SUBSTRINGS),
+            ("terms", TERMS_LINK_TOKENS, TERMS_LINK_SUBSTRINGS),
+            ("contact", ("contact", "support", "help"), ()),
+        ) if _match_link(page.footer_hrefs, base, toks, subs) is None]
+        n = len(page.footer_hrefs)
+        bloat = f" Footer carries {n} link(s) — leaders stay under ~40." if n > 60 else ""
+        if missing:
+            out.append(finding("PAGE-016", "warn", f"Footer lacks {', '.join(missing)} link(s).{bloat}",
+                               evidence=f"{n} footer link(s), first: " + ", ".join(page.footer_hrefs[:3]),
+                               fix="Add the missing utility links to the footer."))
+        else:
+            out.append(finding("PAGE-016", "pass", f"Footer carries privacy/terms/contact links ({n} links).{bloat}"))
+
+    # Copyright line: names the legal entity / GDPR data controller.
+    cur_year = datetime.now(timezone.utc).year
+    years = [int(y) for y in COPYRIGHT_YEAR_RE.findall(text)]
+    cr = COPYRIGHT_LINE_RE.search(text)
+    ev = cr.group(0).strip()[:80] if cr else ""
+    if not years:
+        out.append(finding("PAGE-012", "info", "No copyright line detected in static HTML",
+                           evidence=ev,
+                           fix="Add `© {year} {legal entity}` to the footer — it names the GDPR data "
+                               "controller. JS-injected lines are invisible to this check; verify the "
+                               "rendered footer in the browser layer before treating this as final."))
+    elif max(years) < cur_year:
+        out.append(finding("PAGE-012", "info", f"Copyright year stale (max {max(years)}, current {cur_year})",
+                           evidence=ev,
+                           fix="Update the year — a stale year reads as an abandoned site."))
+    else:
+        out.append(finding("PAGE-012", "pass", "Copyright line present with a current year", evidence=ev))
+
+    # Cookie preferences/policy entry point (the browser layer's CMP-006 work
+    # builds on this being discoverable).
+    cookie_link = _match_link(page.a_hrefs, base, (), COOKIE_LINK_SUBSTRINGS)
+    if cookie_link:
+        out.append(finding("PAGE-007", "pass", "Cookie entry point discoverable", evidence=cookie_link))
+    else:
+        out.append(finding("PAGE-007", "info", "No cookie policy/preferences entry point found",
+                           fix="Link 'Cookie Preferences' from the footer; EU-facing sites need granular consent controls (CMP-006)."))
+
+    # Key-page inventory: link scan first, common-path probes as fallback.
+    commerce = (any(COMMERCE_HREF_RE.search(h or "") for h in page.a_hrefs)
+                or bool(COMMERCE_TITLE_RE.search(page.title or "")))
+    for fid, label, toks, subs, probes in KEY_PAGE_PROBES:
+        miss = KEY_PAGE_MISS[fid]
+        if fid == "PAGE-008" and not commerce:
+            miss = "info"
+        link = _match_link(page.a_hrefs, base, toks, subs)
+        entry_skipped = []
+        pres = (fetch(link, req_h, args.timeout) if link
+                else _probe_paths(base, probes, req_h, args.timeout,
+                                  allowed=probe_allowed, skipped=entry_skipped))
+        skipped_probes.extend(entry_skipped)
+        if link is not None:
+            if pres.error or pres.status >= 400:
+                out.append(finding(fid, "warn", f"{label} linked but the page errors",
+                                   evidence=f"{link} -> {pres.error or pres.status}",
+                                   fix=f"Fix or remove the {label} link."))
+            else:
+                out.append(finding(fid, "pass", f"{label} reachable", evidence=link))
+        elif pres is not None and pres.status < 400:
+            out.append(finding(fid, "pass", f"{label} reachable", evidence=pres.url))
+        else:
+            skipped_note = f" ({len(entry_skipped)} probe path(s) robots-blocked)" if entry_skipped else ""
+            out.append(finding(fid, miss, f"No {label} found (link scan + {len(probes)} common-path probes){skipped_note}",
+                               fix=KEY_PAGE_FIX.get(fid, f"Publish a {label} and link it from nav/footer.")))
+
+    # Affiliate/partner page: both branches info. Detection activates the AFF
+    # checklist; absence asks for a declaration (programs hosted on
+    # affiliates.brand.io-style subdomains are invisible to same-origin scans).
+    aff_link = _match_link(page.a_hrefs, base, AFFILIATE_LINK_TOKENS, AFFILIATE_LINK_SUBSTRINGS)
+    aff_skipped = []
+    aff_res = (fetch(aff_link, req_h, args.timeout) if aff_link
+               else _probe_paths(base, AFFILIATE_PATH_PROBES, req_h, args.timeout,
+                                 allowed=probe_allowed, skipped=aff_skipped))
+    if aff_link is not None and not (aff_res.error or aff_res.status >= 400):
+        out.append(finding("PAGE-015", "info",
+                           f"Affiliate/partner page detected at {aff_link} — run the AFF checklist (domains.md §10)"))
+    elif aff_res is not None and aff_res.status < 400:
+        out.append(finding("PAGE-015", "info",
+                           f"Affiliate/partner page detected at {aff_res.url} — run the AFF checklist (domains.md §10)"))
+    else:
+        out.append(finding("PAGE-015", "info",
+                           "No affiliate/partner page detected — if you run a program (incl. on a "
+                           "subdomain like affiliates.brand.io), declare it in .release-check.yml "
+                           "(affiliate:) so the AFF checklist runs"))
+
+    # 404 quality: a random path must 404 with a branded, navigable page.
+    probe404 = f"/release-audit-404-probe-{int(time.time())}"
+    if not probe_allowed(probe404):
+        out.append(finding("PAGE-004", "review", "404 probe path disallowed by robots.txt"))
+    else:
+        r404 = fetch(urljoin(base, probe404), req_h, args.timeout)
+        if r404.error:
+            out.append(finding("PAGE-004", "info", "Could not assess the 404 page", evidence=str(r404.error)))
+        elif r404.status in (404, 410):
+            body404, n404 = decode_body(r404)
+            p404 = parse_page(body404 or "")
+            if n404:
+                out.append(finding("PAGE-004", "review", f"404 body not decodable ({n404}); verify in a browser"))
+            elif p404.is_spa_shell():
+                out.append(finding("PAGE-004", "review", "404 served the SPA shell; verify the rendered not-found page in a browser"))
+            elif len(body404 or "") >= 300 and p404.a_hrefs:
+                out.append(finding("PAGE-004", "pass", "404 page renders branded, navigable content"))
+            else:
+                out.append(finding("PAGE-004", "fail", "404 page appears naked/unstyled",
+                                   evidence=f"GET {probe404} -> {len(body404 or '')} bytes, no links",
+                                   fix="Ship a branded 404 page with nav + 3-4 helpful links — errors disproportionately damage credibility (Stanford)."))
+        elif r404.status < 400:
+            out.append(finding("PAGE-004", "warn", "Soft 404: unknown paths return 200",
+                               evidence=f"GET {probe404} -> HTTP {r404.status}",
+                               fix="Return a real 404 status for unknown routes."))
+        else:
+            out.append(finding("PAGE-004", "info", f"404 probe returned HTTP {r404.status}"))
+
+    # Placeholder/staging sweep over the start page + internal links.
+    scan_urls = [base]
+    seen_scan = {base}
+    for href in page.a_hrefs:
+        if len(scan_urls) >= 1 + args.max_scan:
+            break
+        h = (href or "").strip()
+        if not h or h.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
+            continue
+        absu = urljoin(base, h.split("#", 1)[0])
+        p = urlsplit(absu)
+        if p.scheme not in ("http", "https") or (p.netloc, p.scheme) != (origin.netloc, origin.scheme):
+            continue
+        if absu in seen_scan or not probe_allowed(p.path or "/"):
+            continue
+        seen_scan.add(absu)
+        scan_urls.append(absu)
+
+    ph_fail, ph_warn, stag, scanned_pages = [], [], [], 0
+    for u in scan_urls:
+        rr = fetch(u, req_h, args.timeout)
+        if rr.error or rr.status >= 400:
+            continue
+        t2, n2 = decode_body(rr)
+        if n2 or not t2:
+            continue
+        scanned_pages += 1
+        # placeholder scan reads visible text only: drop script/style blocks,
+        # then strip tags (attributes like class="…Todo…" are not content)
+        low = re.sub(r"(?s)<[^>]+>", " ", SCRIPT_STYLE_BLOCK_RE.sub(" ", t2)).lower()
+        for pat, label in PLACEHOLDER_FAIL_PATTERNS:
+            if re.search(pat, low):
+                ph_fail.append(f"{u}: {label}")
+        for pat, label in PLACEHOLDER_WARN_PATTERNS:
+            if re.search(pat, low):
+                ph_warn.append(f"{u}: {label}")
+        for mu in re.finditer(r"(?:href|src)\s*=\s*[\"']([^\"']+)[\"']", t2):
+            raw_u = mu.group(1).strip()
+            low_u = raw_u.lower()
+            if low_u.startswith(("mailto:", "tel:", "#", "data:", "javascript:")):
+                continue
+            if "://" not in low_u and not low_u.startswith("//"):
+                continue  # relative URLs carry no host
+            sp = urlsplit(raw_u if "://" in raw_u else "https:" + raw_u)
+            netloc = sp.netloc.lower()
+            if not netloc or netloc == origin.netloc.lower():
+                continue  # the target's own origin is exempt
+            if any(mk in netloc for mk in STAGING_HOST_MARKERS):
+                stag.append(f"{u}: {raw_u[:120]}")
+    if ph_fail:
+        out.append(finding("PAGE-010", "fail", f"Placeholder/template text on {len(ph_fail)} scanned page(s)",
+                           evidence="; ".join(ph_fail[:5]),
+                           fix="Replace sample text — placeholder content on launch day reads as unfinished and destroys credibility."))
+    elif ph_warn:
+        out.append(finding("PAGE-010", "warn", "Possible placeholder text (context-dependent markers)",
+                           evidence="; ".join(ph_warn[:5]),
+                           fix="Review these hits; dev-tool sites may legitimately match (e.g. a blog about TODOs)."))
+    else:
+        out.append(finding("PAGE-010", "pass", f"No placeholder text on {scanned_pages} scanned page(s)"))
+    if stag:
+        out.append(finding("PAGE-011", "fail", "Staging/dev host references in rendered pages",
+                           evidence="; ".join(stag[:5]),
+                           fix="Point these links/assets at production; staging references leak internals and break user flows."))
+    else:
+        out.append(finding("PAGE-011", "pass", "No staging/dev host references in scanned pages"))
+
+    # External link health: sampled from the start page (LNK-001 covers internal).
+    ext = []
+    for href in page.a_hrefs:
+        h = (href or "").strip()
+        if not h or h.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
+            continue
+        absu = urljoin(base, h.split("#", 1)[0])
+        p = urlsplit(absu)
+        if p.scheme not in ("http", "https") or (p.netloc, p.scheme) == (origin.netloc, origin.scheme):
+            continue
+        if absu not in ext:
+            ext.append(absu)
+    # A received HTTP status is authoritative (404 = rot); a fetch *error* is
+    # never distinguishable from auditor-side network limits, so it stays info.
+    dead, unverifiable = [], []
+    for u in ext[:args.max_external]:
+        rr = fetch(u, req_h, args.timeout)
+        if rr.error:
+            unverifiable.append(f"{u} -> {rr.error}")
+        elif rr.status >= 500 or rr.status in (400, 401, 404, 410):
+            dead.append(f"{u} -> HTTP {rr.status}")
+        elif rr.status in (403, 429):
+            unverifiable.append(f"{u} -> HTTP {rr.status} (bot-block?)")
+        time.sleep(0.05)
+    if dead:
+        note = f"; {len(unverifiable)} more could not be verified from here" if unverifiable else ""
+        out.append(finding("PAGE-013", "warn", f"{len(dead)} dead external link(s) (sampled {min(len(ext), args.max_external)} of {len(ext)}){note}",
+                           evidence="; ".join(dead[:5]),
+                           fix="Fix or remove — broken external links disproportionately damage credibility (Stanford)."))
+    elif unverifiable:
+        out.append(finding("PAGE-013", "info",
+                           "External link(s) could not be verified from here "
+                           "(auditor network limits / bot-blocking) — spot-check manually",
+                           evidence="; ".join(unverifiable[:4])))
+    else:
+        out.append(finding("PAGE-013", "pass", f"{min(len(ext), args.max_external)} external link(s) reachable (of {len(ext)})"))
+
+    out.append(finding("PAGE-SUM", "info",
+                       f"pages: {scanned_pages} page(s) scanned, {len(KEY_PAGE_PROBES) + 2} key-page probes, "
+                       f"{min(len(ext), args.max_external)} external link(s) checked"
+                       + (f"; {len(skipped_probes)} probe path(s) skipped by robots" if skipped_probes else "")))
     return assemble(url, args.context, out, started)
 
 
@@ -1361,6 +1744,15 @@ def main(argv=None):
     p.add_argument("url")
     add_common_args(p)
     p.set_defaults(func=cmd_privacy)
+
+    p = sub.add_parser("pages", help="key-page inventory, footer taxonomy, copyright, placeholder/staging artifacts, 404 quality, external-link health")
+    p.add_argument("url")
+    p.add_argument("--max-scan", type=int, default=4,
+                   help="internal pages scanned for placeholder/staging artifacts beyond the start page")
+    p.add_argument("--max-external", type=int, default=10,
+                   help="external links sampled from the start page")
+    add_common_args(p)
+    p.set_defaults(func=cmd_pages)
 
     args = ap.parse_args(argv)
     report = args.func(args)

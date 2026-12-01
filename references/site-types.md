@@ -27,11 +27,21 @@ Types: **marketing** · **docs** · **saas-app** (auth-gated product) ·
 | 7 Functional QA | L | L | F | F (checkout!) | F on app routes |
 | 8 Privacy/compliance | L (if tracking) | — | F | F | F |
 | 9 Release ops | L | — | F | F | F |
+| 10 Content & conversion | F | L (404 + placeholders only) | F (public routes) | F (+refund/VAT) | F (public routes) |
 
 Domain 8 note: the GDPR applicability triage (domains.md §8, step 0) always
 runs regardless of weight — it is a recorded decision, not an audit pass; the
 weight applies to the remaining §8 items. `docs` skips the rest, but a privacy
 policy link check (PRV-001) is still cheap courtesy on any public site.
+
+Domain 10 notes: the `pages` subcommand always runs (it is cheap), but on
+`docs` only PAGE-004/010/011 findings are reported; on `saas-app`/`hybrid`,
+PAGE-005/006/007/008/009 warns apply to public routes only. Affiliate checks
+(AFF-*) run when PAGE-015 detects a program page or `.release-check.yml`
+declares `affiliate: { program: yes, page: <url> }` — declare it, because
+subdomain-hosted programs are invisible to same-origin scans. Sample-content
+products (template marketplaces, component demos) may downgrade PAGE-010/011
+with a recorded justification.
 
 For `saas-app`/`hybrid`: audit public routes with the full SEO/GEO lens and
 app routes with build/HTTP/functional/ops. `key_routes` in

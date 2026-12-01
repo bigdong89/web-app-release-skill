@@ -135,7 +135,8 @@ score with the trace file it emits before prescribing fixes.
 - Minimum: smoke the P0 flows (signup, login, core action, purchase if any) via
   `browser-use:web-gui-tester` with a written test plan.
 - Console must be clean of errors on key routes (capture evidence per route).
-- 404 page exists and is styled (check any LNK-001 target by hand).
+- 404 page styled: script-owned since v1.4 — `pages` subcommand PAGE-004
+  probes a random path. Hand-check only LNK-001 targets.
 - Full exploratory pass = `dogfood` — only on explicit request (expensive).
 
 ## 8. Privacy & compliance — GDPR / terms / privacy policy (script `privacy` + judgment; never legal advice)
@@ -154,6 +155,11 @@ geo-blocking or an internal-only tool. **An unstated default is the finding**
 (CMP-002). Record the decision in `.release-check.yml` (`compliance.gdpr`) and
 echo it in the report under the verdict. Adjacent regimes (UK GDPR,
 CCPA/CPRA): one awareness line, not a full pass.
+
+The same triage drives the §10 legal increments — one market read, several
+consumers: DE-facing → Impressum (CMP-012), EU-facing e-commerce → withdrawal
+disclosure (CMP-011), CA-facing → "Your Privacy Choices" link. US-facing
+signals (USD pricing, en-us locale, .com/.us) join the triage for AFF-005.
 
 ### Script layer — `release_audit.py privacy <url>` (homepage + one key route)
 
@@ -191,8 +197,10 @@ PRV-001/002 warns are courtesy info (see report-guide downgrades), not findings.
 | CMP-008 | Processor questionnaire incomplete: vendors without DPA; transfers without SCC/adequacy basis | P2 |
 | CMP-009 | High-risk processing without a DPIA (large-scale profiling, special-category data, children's data) | P2 |
 | CMP-010 | Retention schedule / breach-response process unknown | P3 |
+| CMP-011 | EU-facing e-commerce without 14-day withdrawal/refund disclosure (omission extends the withdrawal period to 12 months; Directive (EU) 2023/2673 requires a prominent withdrawal button at checkout) | P2 |
+| CMP-012 | DE-facing without Impressum (§5 DDG: legal entity, address, fast contact, representative, register court + number, VAT ID; ≤2 clicks from every page; applies to foreign sites targeting German users) | P2 |
 
-CMP-001..010 are fixed IDs; new ones continue from CMP-011.
+CMP-001..012 are fixed IDs; new ones continue from CMP-013.
 
 ### Processor & governance questionnaire (ask; record answers as findings — the user's statement is the evidence)
 
@@ -231,3 +239,76 @@ backward-compatible DB migration + backup taken, documented rollback (one
 command or link), health endpoint returning 200, monitoring/alerting receiving a
 test event, feature flags defaulting safe. Record answers as findings with the
 user's statement as evidence — do not fabricate infrastructure claims.
+
+## 10. Content pages & conversion (script `pages` + judgment; COPY/TRUST/AFF)
+
+Whether the marketing/content surface is complete, trustworthy, and ready to
+convert. Two lanes like §8: deterministic presence checks (`PAGE-*`, script
+`pages <url>`) plus judgment checklists — `COPY-*` landing quality, `TRUST-*`
+credibility, `AFF-*` affiliate-program quality. AFF activates only when
+PAGE-015 detects an affiliate/partner page **or** the user declares a program
+(`.release-check.yml`: `affiliate: { program: yes, page: <url> }` — subdomain
+programs like `affiliates.brand.io` are invisible to same-origin scans). With
+neither detection nor declaration, record one "Not covered" line: no affiliate
+page detected — declare if you run one.
+
+Sources: live teardowns of stripe/linear/notion/slack/figma/shopify/vercel/
+github/atlassian/cloudflare footers and notion/beehiiv/webflow/elementor
+affiliate pages; NN/g footer & fold research; Baymard footer studies; Stanford
+web-credibility guidelines; YC design review; CXL — details and dates in
+`docs/research-content-pages.md` (2026-12).
+
+### Script layer — `release_audit.py pages <url>` (start page + `--max-scan` internal pages)
+
+| ID | Check | Standard / how |
+|---|---|---|
+| PAGE-001/002/003 | Pricing / contact / about discoverable | Link-scan vocabulary + common-path probes; absent → warn (conversion musts per YC and launch checklists) |
+| PAGE-004 | Custom 404 styled | Random-path probe: 404 + ≥300-byte branded body with links = pass; naked → fail; 200 = soft-404 warn; SPA-shell body → review |
+| PAGE-005/006 | Security/trust page · status page discoverable | warn / info; branded status domains (githubstatus.com pattern) are the norm |
+| PAGE-007 | Cookie policy/preferences entry point | Substring scan; absent → info (feeds CMP-006 browser work) |
+| PAGE-008 | Refund/returns/shipping policy | Missing → warn only with a commerce signal (hrefs/title match cart/checkout/shop/store/buy); else courtesy info; EU shops pair with CMP-011 |
+| PAGE-009 | Impressum/imprint | Probe; absent → info (legal weight only with DE signals → CMP-012) |
+| PAGE-010 | Placeholder/template text on scanned pages | fail-tier regexes (lorem ipsum, "your text here", "[insert …]", sample company); warn-tier (coming soon, TODO, TBD, hello world!) needs adjudication |
+| PAGE-011 | Staging/dev host references in rendered pages | Absolute href/src hosts matching staging./dev./localhost/… markers (self-origin exempt) → fail |
+| PAGE-012 | Copyright line + year | `© YYYY Entity` names the GDPR controller; missing/stale year → info |
+| PAGE-013 | External link health | Sample ≤ `--max-external` from the start page (LNK-001 covers internal only); authoritative 4xx/5xx → warn; fetch errors & 403/429 → info (unverifiable from the auditor — network limits or bot-blocks; never reported as dead without an HTTP status) |
+| PAGE-014 | Press/brand page | info |
+| PAGE-015 | Affiliate/partner page detected | info both branches; detection activates AFF |
+| PAGE-016 | Footer taxonomy | Footer region (tag or id/class) must carry privacy+terms+contact; missing → warn; footer undetectable/SPA → review; >60 links → bloat note in message |
+
+Site-type weighting: `docs` sites grade PAGE-004/010/011 only; on other types,
+out-of-scope courtesy items (e.g. PAGE-005 on a pure blog) downgrade per the
+site-types matrix. Exemption: products whose content IS samples (template
+marketplaces, typography/component demos) may downgrade PAGE-010/011 with a
+recorded justification — the regex cannot read intent. Homepage vs campaign
+landing page are different genres: CXL's no-nav/single-CTA rules govern
+ad-driven pages only — never grade the homepage against campaign rules.
+
+### Judgment checklist (browser evidence; defaults — `severity_overrides` wins)
+
+| ID | Check | Default |
+|---|---|---|
+| COPY-001 | First screen fails the YC test: no plain-language value proposition, no product visual/demo, or primary CTA missing above the fold | P2 |
+| COPY-002 | Two competing primary CTAs, or vague CTA verbs ("Submit"/"Learn more" as the primary action) | P3 |
+| COPY-003 | No social proof anywhere on the landing page (no logos/metrics/testimonials) | P3 |
+| COPY-004 | Pricing page quality: vague comparison rows without concrete limits, no FAQ, no enterprise path on a tiered product | P3 |
+| COPY-005 | Unsourced superlatives/metrics ("fastest", "99.9% uptime") without source or as-of date | P3 |
+| TRUST-001 | No way to contact the company anywhere (no email/address/form) | P2 |
+| TRUST-002 | About page with no real people or entity signal | P3 |
+| TRUST-003 | Footer copyright entity ≠ legal-page entity (controller-consistency check) | P3 |
+| TRUST-004 | Typos/broken images in the first two screenfuls of key routes (errors damage credibility disproportionately — Stanford) | P3 |
+| AFF-001 | Recruiting affiliate page with no program-terms/agreement link | P1 |
+| AFF-002 | Commission rate/duration or cookie window not stated on the page | P2 |
+| AFF-003 | Payout terms (method/threshold/schedule) not reachable from the page | P2 |
+| AFF-004 | Prohibited conduct (self-referral, brand bidding) not stated | P3 |
+| AFF-005 | Page does not require affiliates to disclose the relationship (FTC 16 CFR 255 / EU UCPD Art. 7) — only when US/EU-facing per §8 triage; vendors are liable for affiliates' non-disclosure | P1 |
+| AFF-006 | Vendor's own content carries affiliate links without a disclosure line | P2 |
+| AFF-007 | Attribution cookies fire before consent (browser layer; CMP-005 evidence may be re-IDed here) | P1 |
+
+COPY/TRUST/AFF have no fixed ranges — invent IDs freely inside the namespaces.
+
+Sources: FTC Endorsement Guides (16 CFR Part 255, 2023 rev.) & Disclosures 101 ·
+EU UCPD 2005/29/EC Art. 7 · ePrivacy Art. 5(3) (attribution cookies need
+opt-in consent) · §5 DDG (Impressum) · UK Companies Act 2006 · Directive (EU)
+2023/2673 (withdrawal button) — reviewed 2026-12. Presence/disclosure checks
+only — legal adequacy stays with counsel.

@@ -2,7 +2,7 @@
 
 A gate-style **release audit skill** for AI coding agents (ZCode / Claude Code /
 any agent that reads `SKILL.md`). Point it at a web app and it runs a
-pre-launch audit across nine domains, then produces an evidence-backed
+pre-launch audit across ten domains, then produces an evidence-backed
 scorecard with an explicit **GO / NO-GO** verdict — and re-verifies after you
 deploy.
 
@@ -46,16 +46,17 @@ The skill triggers on launch/release/ship/go-live intents (EN + 中文触发词:
 | Performance | Lighthouse runner (graceful skip) | CWV vs thresholds, budgets |
 | Accessibility | — | axe/Lighthouse + `web-design-guidelines` delegation |
 | Functional QA | — | delegation to `web-gui-tester` / `dogfood` |
-| Privacy & compliance | `privacy` subcommand: policy/terms link discovery, reachability, third-party tracker detection | GDPR applicability triage, CMP-001..010 checklist, consent-order browser evidence, processor questionnaire (no legal advice) |
+| Privacy & compliance | `privacy` subcommand: policy/terms link discovery, reachability, third-party tracker detection | GDPR applicability triage, CMP-001..012 checklist, consent-order browser evidence, processor questionnaire (no legal advice) |
 | Release ops | health endpoint | migrations/rollback/monitoring questionnaire |
+| Content & conversion | `pages` subcommand: key-page inventory (pricing/contact/about/security/status/refund/impressum), footer taxonomy, copyright year, placeholder/staging artifacts, 404 quality, external-link health | COPY hero/CTA/social-proof, TRUST credibility, AFF affiliate-program checklists (§10) |
 
 Design details and threshold sources: [`references/domains.md`](references/domains.md) ·
 prior-art survey: [`docs/research.md`](docs/research.md).
 
 ## How a run works
 
-1. **Recon** — detect stack/site type, read optional `.release-check.yml` (target URL, key routes, context, thresholds), ask ≤3 questions.
-2. **Audit** — `scripts/release_audit.py` (`headers` / `security` / `meta` / `discovery` / `links` / `secrets` / `privacy`) → browser checks for SPA shells and consent order → judgment items → optional delegation.
+1. **Recon** — detect stack/site type, read optional `.release-check.yml` (target URL, key routes, context, thresholds, affiliate program), ask ≤3 questions.
+2. **Audit** — `scripts/release_audit.py` (`headers` / `security` / `meta` / `discovery` / `links` / `pages` / `secrets` / `privacy`) → browser checks for SPA shells and consent order → judgment items → optional delegation.
 3. **Verdict** — scorecard + findings with quoted evidence → **GO iff zero P0**.
 4. **Remediate** — fix, re-run the owning check, log before/after evidence.
 5. **Post-deploy** — re-verify the deployed URL, smoke the critical path, confirm monitoring/rollback.
@@ -68,7 +69,7 @@ warnings instead of false fails, and client-rendered SPA shells yield
 ## Testing
 
 Acceptance is fixture-driven: [`tests/`](tests/) serves a deliberately broken
-site and asserts every planted defect is detected — currently **102/102**.
+site and asserts every planted defect is detected — currently **131/131**.
 
 ```bash
 python3 tests/run_fixture_tests.py

@@ -205,6 +205,44 @@ EXPECTED = [
         ("SEC-X-001", "pass"),
         ("SEC-X-040", "info"),
     ]),
+    ("pages / bare index: missing key pages, no footer, no copyright",
+     ["pages", "URL", "--max-scan", "4", "--max-external", "5"], [
+        ("PAGE-001", "warn"),          # no pricing link; common-path probes 404
+        ("PAGE-002", "warn"),          # no contact link
+        ("PAGE-003", "warn"),          # no about
+        ("PAGE-004", "fail"),          # http.server returns a naked 404 page
+        ("PAGE-005", "warn"),          # no security/trust page
+        ("PAGE-006", "info"),          # no status page (courtesy level)
+        ("PAGE-007", "info"),          # no cookie entry point
+        ("PAGE-008", "info"),          # no commerce signal on index -> courtesy info
+        ("PAGE-009", "info"),          # no impressum (courtesy level)
+        ("PAGE-010", "pass"),          # index+post+spa+noindex carry no placeholder text
+        ("PAGE-011", "pass"),          # no staging/dev host references
+        ("PAGE-012", "info"),          # no copyright line at all
+        ("PAGE-013", "pass"),          # no external links on index
+        ("PAGE-014", "info"),          # no press/brand page
+        ("PAGE-015", "info"),          # no affiliate/partner page detected
+        ("PAGE-016", "review"),        # no footer region in static HTML (not an SPA shell)
+        ("PAGE-SUM", "info"),
+    ]),
+    ("pages / shop page: footer taxonomy passes, commerce-gated refund check",
+     ["pages", "URL", "--max-scan", "4", "--max-external", "5"], [
+        ("PAGE-002", "pass"),          # footer link to /support.html
+        ("PAGE-008", "warn"),          # title says Shop -> commerce; no refund/shipping policy
+        ("PAGE-012", "info"),          # © 2024 stale vs current year
+        ("PAGE-015", "info"),          # affiliate page detected via footer link
+        ("PAGE-016", "pass"),          # privacy+terms+contact all in footer
+        ("PAGE-010", "pass"),          # shop+privacy+terms+contact+affiliate are clean
+        ("PAGE-011", "pass"),
+        ("PAGE-SUM", "info"),
+    ]),
+    ("pages / lorem page: placeholders, staging artifacts, unverifiable external",
+     ["pages", "URL", "--max-scan", "2", "--max-external", "5"], [
+        ("PAGE-010", "fail"),          # lorem ipsum + "Your text here"
+        ("PAGE-011", "fail"),          # staging.fixture.test link in body
+        ("PAGE-013", "info"),          # fetch errors are unverifiable, never dead (no HTTP status)
+        ("PAGE-016", "review"),        # lorem page has no footer
+    ]),
 ]
 
 
@@ -222,6 +260,7 @@ def main():
     url_spa = f"http://127.0.0.1:{port}/spa.html"
     url_noindex = f"http://127.0.0.1:{port}/noindex.html"
     url_shop = f"http://127.0.0.1:{port}/shop.html"
+    url_lorem = f"http://127.0.0.1:{port}/lorem.html"
 
     # meta expectations are evaluated against different fixture pages
     PAGE_FOR = {"meta / homepage with empty head": url_index,
@@ -230,7 +269,9 @@ def main():
                 "meta / noindex page": url_noindex,
                 "privacy / shop page links policy+terms and fires trackers": url_shop,
                 "privacy / spa shell: no static tracker evidence -> review; broken policy link -> warn": url_spa,
-                "security / shop page: tracker scripts are SRI-exempt dynamic loaders": url_shop}
+                "security / shop page: tracker scripts are SRI-exempt dynamic loaders": url_shop,
+                "pages / shop page: footer taxonomy passes, commerce-gated refund check": url_shop,
+                "pages / lorem page: placeholders, staging artifacts, unverifiable external": url_lorem}
 
     passed = failed = 0
     try:

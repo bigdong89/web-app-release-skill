@@ -125,3 +125,32 @@ authority for consent-order evidence.
   vulnerability hunting vs deployed-perimeter scanning) and never a
   dependency. Install only from the official repo — popular security skills
   attract typosquats.
+
+## 7. Content pages & conversion sources (added v1.4, 2026-12)
+
+Full report: `docs/research-content-pages.md` (Chinese; four parallel research
+streams, live site fetches). Distilled into domains.md §10:
+
+- Landing pages: live teardowns of stripe/linear/notion/slack/figma/shopify/
+  raycast/loom/vercel homepages + pricing pages; NN/g scrolling/fold research;
+  CXL high-converting-landing-page musts; YC design-review formula. Key
+  borrowings: the YC first-screen test behind COPY-001; the homepage-vs-
+  campaign-page genre split (prevents false COPY findings); one-primary-CTA
+  discipline.
+- Footers & trust pages: live footers of 11 major sites; NN/g "Web Page
+  Footers 101" + Baymard footer studies (users go to the footer for
+  legal/contact — the rationale behind PAGE-016); the minimum legal stack
+  (Privacy/Terms/DPA+subprocessors/Cookie control/AUP/Security) and the
+  `© YYYY Entity` controller-naming convention behind PAGE-012; branded
+  status domains behind PAGE-006.
+- Affiliate programs: notion/beehiiv/webflow/elementor program pages and
+  TOSes; FTC Endorsement Guides (16 CFR 255, 2023 rev.) + EU UCPD Art. 7
+  (vendor liability for affiliate non-disclosure → AFF-005); ePrivacy Art.
+  5(3) attribution-cookie consent (→ AFF-007/CMP-005); the anatomy findings
+  behind AFF-001..004 (terms link, commission/window clarity, payout terms,
+  prohibited conduct).
+- Launch checklists & credibility: Stanford web-credibility guidelines
+  (contact/address/zero-errors → TRUST-001..004); Orbit/YaleSites/WooCommerce
+  go-live lists (placeholder text, staging artifacts, template leftovers →
+  PAGE-010/011); §5 DDG Impressum + EU withdrawal-right sources (→ CMP-011/
+  012).

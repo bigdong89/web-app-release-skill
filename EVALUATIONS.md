@@ -119,13 +119,55 @@ sink scan in `secrets` (SEC-M-006/007) + security.txt (DIS-009) + domains.md
 - Red line added to SKILL.md: gate ≠ pentest; access-control testing
   delegated to web-gui-tester with user-approved credentials only.
 
-## Known limitations (v1.3)
+## Run 6 — content & conversion domain (v1.4), 2026-12-02
+
+Scope: new `release_audit.py pages` subcommand (PAGE-001..016) + judgment
+checklists COPY-*/TRUST-*/AFF-* (domains.md §10) + market-triage extension
+(CMP-011/012, US signals for AFF-005) + site-types matrix row 10. Research
+basis: docs/research-content-pages.md (four live-site research streams).
+
+- `tests/run_fixture_tests.py`: **131/131 assertions pass** (was 102/102).
+  New planted scenarios: bare index (key pages missing → warn, naked 404 →
+  fail, no footer → review, no copyright → info), shop (footer taxonomy pass,
+  commerce-gated refund warn, stale © 2024 → info, affiliate detection →
+  AFF activation), lorem page (lorem ipsum/"Your text here" → PAGE-010 fail,
+  staging host → PAGE-011 fail, external errors → PAGE-013 info).
+- Real-site sanity (`pages https://linear.app`): 0 fails; PAGE-001..006/008/
+  009/014/015 all resolve with correct evidence URLs (incl. /refund and
+  /affiliate, which linear.app genuinely serves); footer taxonomy pass (51
+  links).
+- Three environment lessons fixed during the walkthrough:
+  1. © renders as `&copy;` entities or is JS-injected — COPYRIGHT_*_RE
+     matches entities, and PAGE-012's fix text now says "verify the rendered
+     footer in the browser layer" (linear.app serves no © in 1.27 MB of
+     static HTML).
+  2. Placeholder scan reads visible text only (script/style blocks and tags
+     stripped) — inline JS "todo" and class names like `IssueStatusTodo` no
+     longer count; linear.app's residual warn is its own visible demo content
+     ("moved from Todo to In Progress"), exactly what the warn tier is for.
+  3. External-link health requires an authoritative HTTP status: fetch errors
+     (auditor network limits, resets, timeouts) and 403/429 are "unverifiable"
+     info, never "dead" warn — the sandbox's unreachable x.com/youtube.com
+     must not fail a clean site.
+- Affiliate activation designed for subdomain-hosted programs: same-origin
+  scans cannot see affiliates.brand.io-style pages, hence the
+  `.release-check.yml` `affiliate:` declaration channel plus a "Not covered"
+  fallback line.
+
+## Known limitations (v1.4, cumulative)
 
 - Single site per audit (no monorepo multi-app).
 - Auth flows only via cookie passthrough; login automation is delegated.
-- GEO citability and compliance are judgment checks, not certifications.
-- PRV-* is a static-HTML floor: JS-injected trackers and self-hosted
-  analytics are invisible to it; consent-order evidence always comes from
-  the browser layer, and PRV link discovery is a homepage-footer heuristic.
+- GEO citability, compliance, and COPY/TRUST/AFF are judgment checks, not
+  certifications.
+- PRV-*/PAGE-* are static-HTML floors: JS-injected trackers, footers and
+  copyright lines are invisible to them; the browser layer remains the
+  authority for rendered evidence, and PRV link discovery is a
+  homepage-footer heuristic.
+- PAGE-008 commerce signal is hrefs/title only; a shop that hides both from
+  static HTML reads as non-commerce (courtesy info, not a wrong fail).
+- Placeholder regexes cannot read intent: sample-content products (template
+  marketplaces, typography demos) need the documented §10 downgrade, applied
+  by the agent with a recorded justification.
 - Walkthrough baseline was contaminated by auto-trigger; a clean baseline
   requires a session without the skill installed.
